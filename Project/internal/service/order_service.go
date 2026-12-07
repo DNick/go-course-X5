@@ -76,13 +76,18 @@ func (s *OrderService) UpdateStatus(ctx context.Context, id int64, status order.
 		return order.Order{}, order.ErrInvalidStatusTransition
 	}
 
+	expectedStatus := value.Status
+	changedAt := time.Now()
+	if err := s.repository.UpdateStatus(ctx, id, expectedStatus, status, changedAt); err != nil {
+		return order.Order{}, err
+	}
+
 	value.Status = status
 	value.History = append(value.History, order.StatusChange{
 		Status:    status,
-		ChangedAt: time.Now(),
+		ChangedAt: changedAt,
 	})
-
-	return s.repository.Update(ctx, value)
+	return value, nil
 }
 
 func (s *OrderService) History(ctx context.Context, id int64) ([]order.StatusChange, error) {

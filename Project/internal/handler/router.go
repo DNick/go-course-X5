@@ -62,6 +62,7 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 // @Param order body order.CreateOrderInput true "Данные нового заказа"
 // @Success 201 {object} order.Order
 // @Failure 400 {object} errorResponse "Некорректное тело запроса или данные заказа"
+// @Failure 500 {object} errorResponse "Внутренняя ошибка сервера"
 // @Router /api/v1/orders [post]
 func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 	var input order.CreateOrderInput
@@ -75,10 +76,14 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 
 	value, err := h.service.Create(r.Context(), input)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorResponse{
-			Error: err.Error(),
-			Code:  "CREATE_ORDER_FAILED",
-		})
+		if errors.Is(err, order.ErrInvalidOrder) {
+			writeJSON(w, http.StatusBadRequest, errorResponse{
+				Error: err.Error(),
+				Code:  "INVALID_ORDER",
+			})
+			return
+		}
+		h.writeInternalError(w, "failed to create order", err)
 		return
 	}
 
@@ -94,10 +99,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getOrdersList(w http.ResponseWriter, r *http.Request) {
 	value, err := h.service.List(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errorResponse{
-			Error: err.Error(),
-			Code:  "LIST_ORDERS_FAILED",
-		})
+		h.writeInternalError(w, "failed to list orders", err)
 		return
 	}
 
@@ -111,6 +113,7 @@ func (h *Handler) getOrdersList(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} order.Order
 // @Failure 400 {object} errorResponse "Некорректный идентификатор"
 // @Failure 404 {object} errorResponse "Заказ не найден"
+// @Failure 500 {object} errorResponse "Внутренняя ошибка сервера"
 // @Router /api/v1/orders/{id} [get]
 func (h *Handler) getOrderByID(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
@@ -125,10 +128,14 @@ func (h *Handler) getOrderByID(w http.ResponseWriter, r *http.Request) {
 
 	value, err := h.service.GetByID(r.Context(), id)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, errorResponse{
-			Error: err.Error(),
-			Code:  "ORDER_NOT_FOUND",
-		})
+		if errors.Is(err, order.ErrOrderNotFound) {
+			writeJSON(w, http.StatusNotFound, errorResponse{
+				Error: err.Error(),
+				Code:  "ORDER_NOT_FOUND",
+			})
+			return
+		}
+		h.writeInternalError(w, "failed to get order", err)
 		return
 	}
 
@@ -256,4 +263,12 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func (h *Handler) writeInternalError(w http.ResponseWriter, message string, err error) {
+	h.logger.Error(message, slog.Any("error", err))
+	writeJSON(w, http.StatusInternalServerError, errorResponse{
+		Error: "internal server error",
+		Code:  "INTERNAL_SERVER_ERROR",
+	})
 }

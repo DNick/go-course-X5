@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"time"
 
 	"example.com/order-service/internal/order"
 )
@@ -43,14 +44,21 @@ func (r *OrderRepository) List(_ context.Context) ([]order.Order, error) {
 	return items, nil
 }
 
-func (r *OrderRepository) Update(_ context.Context, value order.Order) (order.Order, error) {
+func (r *OrderRepository) UpdateStatus(_ context.Context, id int64, expectedStatus, newStatus order.Status, changedAt time.Time) error {
 	for i, v := range r.items {
-		if v.ID == value.ID {
-			r.items[i] = cloneOrder(value)
-			return r.items[i], nil
+		if v.ID == id {
+			if v.Status != expectedStatus {
+				return order.ErrInvalidStatusTransition
+			}
+			r.items[i].Status = newStatus
+			r.items[i].History = append(r.items[i].History, order.StatusChange{
+				Status:    newStatus,
+				ChangedAt: changedAt,
+			})
+			return nil
 		}
 	}
-	return order.Order{}, order.ErrOrderNotFound
+	return order.ErrOrderNotFound
 }
 
 func cloneOrder(value order.Order) order.Order {

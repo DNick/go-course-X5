@@ -1,4 +1,4 @@
-.PHONY: run build test cover fmt vet check
+.PHONY: run build test cover fmt vet check migrate-up migrate-down
 
 run:
 	go run ./cmd/api
@@ -20,3 +20,9 @@ vet:
 	go vet ./...
 
 check: fmt vet test build
+
+migrate-up:
+	go run ./cmd/migrate up
+
+migrate-down:
+	go run ./cmd/migrate down

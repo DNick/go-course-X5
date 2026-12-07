@@ -109,6 +109,10 @@ paths:
           description: Некорректное тело запроса или данные заказа
           schema:
             $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
       summary: Создать заказ
       tags:
       - Заказы
@@ -134,6 +138,10 @@ paths:
             $ref: '#/definitions/handler.errorResponse'
         "404":
           description: Заказ не найден
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Внутренняя ошибка сервера
           schema:
             $ref: '#/definitions/handler.errorResponse'
       summary: Получить заказ по идентификатору
