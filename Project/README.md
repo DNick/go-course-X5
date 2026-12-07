@@ -6,7 +6,7 @@
 
 Разработать первый рабочий прототип backend-сервиса заказов: от предметной модели и бизнес-логики до HTTP REST API, документации и модульных тестов.
 
-На этом этапе данные хранятся в памяти приложения. PostgreSQL, миграции, JWT, Docker, интеграционные и API-тесты будут добавлены после изучения соответствующих тем.
+В текущей реализации данные хранятся в PostgreSQL, а миграциями схемы управляет Goose. JWT, Docker, интеграционные и API-тесты не входят в текущую реализацию.
 
 ## Что уже подготовлено
 
@@ -149,7 +149,7 @@
 ## Архитектура
 
 ```text
-HTTP request → handler → service → repository → in-memory storage
+HTTP request → handler → service → repository → PostgreSQL
 ```
 
 - `handler` читает HTTP-запрос, валидирует его формат, вызывает сервис и преобразует результат в HTTP-ответ;
@@ -164,6 +164,7 @@ cmd/api/main.go
 internal/order/
 internal/service/
 internal/repository/memory/
+internal/repository/postgres/
 internal/handler/
 docs/
 ```
@@ -227,12 +228,15 @@ Recovery middleware должен перехватывать панику, зап
 
 ## Запуск
 
-Требования: Go 1.22 или выше и Git.
+Требования: Go 1.24 или выше, PostgreSQL и Git.
 
 ```bash
-go mod tidy
+createdb orders
+export DATABASE_URL='postgres://postgres:postgres@localhost:5432/orders?sslmode=disable'
 go run ./cmd/api
 ```
+
+Миграции PostgreSQL применяются автоматически при запуске приложения. Приложение читает переменные окружения и не загружает файл `.env` автоматически.
 
 Проверка health endpoint:
 

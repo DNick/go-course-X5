@@ -72,7 +72,7 @@ func run(logger *slog.Logger) (runErr error) {
 		Handler: router,
 	}
 
-	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signalCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	serverErrors := make(chan error, 1)
