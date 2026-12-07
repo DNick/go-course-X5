@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	_ "example.com/order-service/docs"
@@ -22,30 +25,37 @@ import (
 // @BasePath /
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(logger); err != nil {
+		logger.Error("server stopped", slog.Any("error", err))
+		os.Exit(1)
+	}
+	logger.Info("server stopped")
+}
 
+func run(logger *slog.Logger) (runErr error) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
-		logger.Error("server stopped", slog.String("error", "DATABASE_URL is required"))
-		os.Exit(1)
+		return fmt.Errorf("DATABASE_URL is required")
 	}
 
 	db, err := sqlx.Open("pgx", databaseURL)
 	if err != nil {
-		logger.Error("server stopped", slog.String("error", fmt.Errorf("open PostgreSQL connection: %w", err).Error()))
-		os.Exit(1)
+		return fmt.Errorf("open PostgreSQL connection: %w", err)
 	}
-	defer db.Close()
-	db.SetMaxOpenConns(10)
+	defer func() {
+		if err := db.Close(); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("close PostgreSQL connection: %w", err))
+		}
+	}()
+	db.SetMaxOpenConns(20)
 
 	startupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := db.PingContext(startupCtx); err != nil {
-		logger.Error("server stopped", slog.String("error", fmt.Errorf("connect to PostgreSQL: %w", err).Error()))
-		os.Exit(1)
+		return fmt.Errorf("connect to PostgreSQL: %w", err)
 	}
 	if err := postgres.MigrateUp(startupCtx, db.DB); err != nil {
-		logger.Error("server stopped", slog.String("error", fmt.Errorf("apply PostgreSQL migrations: %w", err).Error()))
-		os.Exit(1)
+		return fmt.Errorf("apply PostgreSQL migrations: %w", err)
 	}
 
 	repository := postgres.NewOrderRepository(db)
@@ -62,8 +72,35 @@ func main() {
 		Handler: router,
 	}
 
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		logger.Error("HTTP server stopped", slog.String("error", err.Error()))
-		os.Exit(1)
+	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	serverErrors := make(chan error, 1)
+	go func() {
+		serverErrors <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErrors:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			runErr = fmt.Errorf("serve HTTP: %w", err)
+		}
+	case <-signalCtx.Done():
+		logger.Info("shutdown signal received")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			runErr = fmt.Errorf("gracefully shut down HTTP server: %w", err)
+			if closeErr := server.Close(); closeErr != nil {
+				runErr = errors.Join(runErr, fmt.Errorf("force close HTTP server: %w", closeErr))
+			}
+			logger.Warn("forced HTTP server close", slog.Any("error", err))
+		}
+
+		if err := <-serverErrors; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			runErr = errors.Join(runErr, fmt.Errorf("serve HTTP: %w", err))
+		}
 	}
+	return runErr
 }
